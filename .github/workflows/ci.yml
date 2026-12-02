@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  quality:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - run: uv sync --locked
+
+      - run: uv run ruff check .
+
+      - run: uv run ruff format --check .
+
+      - run: uv run pytest
+
+      - name: Demo runs end to end with nothing on stderr
+        run: |
+          for scenario in effect null; do
+            uv run python -m cross_sell.demo --scenario "$scenario" > "demo-$scenario.out" 2> demo.err
+            cat "demo-$scenario.out"
+            if [ -s demo.err ]; then cat demo.err; exit 1; fi
+          done
