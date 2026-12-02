@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from cross_sell import ab_design, db, did, offline, online, power
+from cross_sell import ab_design, db, decide, did, head_to_head, offline, online, power
 from cross_sell.config import SCENARIOS, WorldConfig
 from cross_sell.serve import ServeParams, mondays, serve, train_weekly
 from cross_sell.train import TrainParams, train_similarity
@@ -151,6 +151,26 @@ def main(argv: list[str] | None = None) -> None:
     for _, row in study.table.iterrows():
         tag = "after" if row.post else "before"
         print(f"  {row.month} {tag:<6} {row.ratio:>5.2f}  ({row.lo:.2f}-{row.hi:.2f})")
+
+    rows = head_to_head.comparison_rows(con, world, live, effect)
+    results = head_to_head.summary(rows)
+    _header("Which list is more accurate? Both lists, same members, after the switch")
+    print(
+        f"{'members':<38} {'n':>6} {'challenger':>10} {'incumbent':>9} {'only C/I':>9}"
+        f" {'McNemar p':>9}  adjusted ratio"
+    )
+    for r in results:
+        print(
+            f"{r.label:<38} {r.n:>6,} {r.hit_challenger:>10.2%} {r.hit_incumbent:>9.2%}"
+            f" {f'{r.only_challenger}/{r.only_incumbent}':>9} {r.mcnemar_p:>9.3f}"
+            f"  {r.lift_ratio:.2f} ({r.lo:.2f}-{r.hi:.2f})"
+        )
+
+    decision, checks = decide.decide(guard, estimates[0], results[0])
+    _header("Decision rule: keep the challenger unless the evidence shows it is worse")
+    for c in checks:
+        print(f"{c.question:<42} {c.evidence:<31} {'WORSE' if c.worse else 'not worse'}")
+    print(f"decision: {decision}")
 
 
 if __name__ == "__main__":

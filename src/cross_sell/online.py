@@ -52,7 +52,11 @@ def base_rates(world: World) -> pd.DataFrame:
 
 
 def expected_hits(
-    slots: pd.DataFrame, cohort: pd.DataFrame, items: pd.DataFrame, rates: pd.DataFrame
+    slots: pd.DataFrame,
+    cohort: pd.DataFrame,
+    items: pd.DataFrame,
+    rates: pd.DataFrame,
+    exclude_registered: bool = True,
 ) -> pd.Series:
     """P(convert in at least one distinct line other than the registered one) at base
     rates, indexed by row_id. ``slots`` has ``row_id`` and either ``item_id`` or
@@ -62,7 +66,8 @@ def expected_hits(
     )
     lines = slots if "line" in slots else slots.merge(items[["item_id", "line"]], on="item_id")
     lines = lines[["row_id", "line"]].drop_duplicates().merge(rows, on="row_id")
-    lines = lines[lines["line"] != lines["registered_line"]]
+    if exclude_registered:
+        lines = lines[lines["line"] != lines["registered_line"]]
     lines = lines.merge(rates, on=["month", "line"], how="left").fillna({"rate": 0.0})
     miss = (1 - lines["rate"]).groupby(lines["row_id"]).prod()
     return (1 - miss).reindex(cohort["row_id"], fill_value=0.0).rename("expected")
