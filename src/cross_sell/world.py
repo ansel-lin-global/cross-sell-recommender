@@ -244,6 +244,10 @@ def _cohort(
         * members["activity"].to_numpy()[:, None]
         * (1 + config.complement_lift * c[home])
     )
+    # Every member registers one main product a year (their home registration), so a
+    # member who just registered one main line can still buy another for the first time.
+    first_time = np.array([HOME_SHARE.get(name, 0.0) / config.days for name in names])
+    hazard += first_time[None, :] * members["activity"].to_numpy()[:, None]
     hazard[np.arange(len(home)), home] = REREGISTER_HAZARD
     p_natural = 1 - np.exp(-config.window_days * hazard)
     u = rng.random(p_natural.shape)
