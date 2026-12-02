@@ -55,7 +55,7 @@ The world also has to reproduce what makes this problem hard, or every method lo
 - The population registrations (used for base rates) and the cohort outcomes come from the same
   hazard model but separate draws. Observed ÷ expected ratios are therefore only meaningful when
   compared between groups, never in absolute terms. Real base rates behave the same way.
-- Numbers such as the open rate (~25%), the online share (~35%) and the complement lift (×4) are
+- Numbers such as the open rate (~27% of sends), the online share (~35%) and the complement lift (×4) are
   assumptions chosen to be plausible, not estimates.
 
 ## Evidence
