@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from cross_sell import ab_design, db, offline, online, power
+from cross_sell import ab_design, db, did, offline, online, power
 from cross_sell.config import SCENARIOS, WorldConfig
 from cross_sell.serve import ServeParams, mondays, serve, train_weekly
 from cross_sell.train import TrainParams, train_similarity
@@ -98,7 +98,8 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     effect = SCENARIOS[args.scenario]
-    panel = online.send_panel(world, online.live_slots(con, world), effect)
+    live = online.live_slots(con, world)
+    panel = online.send_panel(world, live, effect)
     guard = online.open_rates(panel)
     _header("Open rate (guardrail: opening happens before the slots are seen)")
     for post, row in guard.iterrows():
@@ -129,6 +130,27 @@ def main(argv: list[str] | None = None) -> None:
         n = power.required_per_arm(baselines["any cross-line"], true_any.lift)
         months = power.months_needed(n, per_day)
         print(f"at the true any-line lift ({true_any.lift:+.1%}): {months:.1f} months")
+
+    _header("Did the switch make things worse? Opener vs non-opener DiD")
+    print(f"true ratio in this world        {did.true_ratio(world, live, effect):>6.2f}")
+    print(f"naive before/after (openers)    {did.naive_before_after(panel):>6.2f}")
+    estimates = [
+        did.did(panel),
+        did.did(panel, "control", "control_expected", label="DiD: negative control"),
+        did.triple_difference(panel),
+        did.did(panel, offset=False, label="DiD: hit, no base-rate offset"),
+        did.opener_advantage_by_line_kind(world, live),
+    ]
+    for est in estimates:
+        print(f"{est.label:<41} {est.ratio:>5.2f}  ({est.lo:.2f}-{est.hi:.2f})  p={est.p:.3f}")
+    study = did.event_study(panel)
+    print(
+        f"pre-switch months vs {study.base_month}: Wald {study.wald:.2f} on {study.df} df, "
+        f"p={study.p:.2f}"
+    )
+    for _, row in study.table.iterrows():
+        tag = "after" if row.post else "before"
+        print(f"  {row.month} {tag:<6} {row.ratio:>5.2f}  ({row.lo:.2f}-{row.hi:.2f})")
 
 
 if __name__ == "__main__":
