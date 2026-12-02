@@ -31,7 +31,7 @@ COMPLEMENTS: dict[str, dict[str, float]] = {
     "tablet": {"keyboard": 0.7, "charger": 0.6, "headset": 0.4, "bag": 0.4},
 }
 
-ITEMS_PER_LINE = {"main": 15, "accessory": 10}
+ITEMS_PER_LINE = {"main": 40, "accessory": 25}
 ZIPF_EXPONENT = 1.1
 
 
