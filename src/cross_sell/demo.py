@@ -6,6 +6,7 @@ import argparse
 
 from cross_sell import db
 from cross_sell.config import SCENARIOS, WorldConfig
+from cross_sell.train import TrainParams, train_similarity
 from cross_sell.world import build_world, line_outcomes
 
 
@@ -41,6 +42,19 @@ def main(argv: list[str] | None = None) -> None:
     share = incumbent.drop_duplicates("row_id")["source"].value_counts(normalize=True)
     for source, value in share.sort_index().items():
         print(f"{source:<20} {value:>9.1%}")
+
+    params = TrainParams()
+    sim = train_similarity(con, config.switch, params)
+    line = world.items.set_index("item_id")["line"]
+    sim = sim.assign(seed_line=sim["seed_item"].map(line), rec_line=sim["rec_item"].map(line))
+    _header(f"Item-item similarity (trained on {params.window_days} days before {config.switch})")
+    print(f"seed items           {sim['seed_item'].nunique():>9,}")
+    print(f"neighbour pairs      {len(sim):>9,}")
+    top10 = sim[sim["rank"] <= 10]
+    print(f"top-10 same line     {(top10['seed_line'] == top10['rec_line']).mean():>9.1%}")
+    laptop = sim[(sim["seed_line"] == "laptop") & (sim["rec_line"] != "laptop")]
+    leaders = ", ".join(laptop["rec_line"].value_counts().index[:3])
+    print(f"laptop -> other lines: {leaders}")
 
     outcomes = line_outcomes(
         cohort, world.cohort_lines, incumbent, world.items, SCENARIOS[args.scenario]
