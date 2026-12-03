@@ -3,15 +3,29 @@
 from __future__ import annotations
 
 import argparse
+from datetime import timedelta
+
+import pandas as pd
 
 from cross_sell import db
 from cross_sell.config import SCENARIOS, WorldConfig
+from cross_sell.serve import ServeParams, mondays, serve, train_weekly
 from cross_sell.train import TrainParams, train_similarity
 from cross_sell.world import build_world, line_outcomes
 
 
 def _header(title: str) -> None:
     print(f"\n== {title}")
+
+
+def _visitors(world, day):
+    """Users with on-site events in the 90 days before ``day``, as serving targets."""
+    events = world.events
+    recent = events[(events["event_date"] < day) & (events["event_date"] >= day - timedelta(90))]
+    users = recent["user_id"].unique()
+    return pd.DataFrame(
+        {"row_id": range(len(users)), "user_id": users, "list_date": day, "registered_line": None}
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -55,6 +69,22 @@ def main(argv: list[str] | None = None) -> None:
     laptop = sim[(sim["seed_line"] == "laptop") & (sim["rec_line"] != "laptop")]
     leaders = ", ".join(laptop["rec_line"].value_counts().index[:3])
     print(f"laptop -> other lines: {leaders}")
+
+    train_weekly(con, mondays(config.start, config.start + timedelta(days=config.days - 1)))
+    after = cohort[cohort["list_date"] >= config.switch]
+    challenger = serve(con, after)
+    _header(f"Challenger lists ({len(after):,} rows from {config.switch})")
+    first = challenger.drop_duplicates("row_id")["source"].value_counts(normalize=True)
+    for source, value in first.items():
+        print(f"{source:<20} {value:>9.1%}")
+    visitors = _visitors(world, config.switch)
+    _header(f"Serving order on {len(visitors):,} online visitors (no registered line)")
+    for label, params in (
+        ("top 10, then filter", ServeParams(candidate_depth=10)),
+        ("filter, then top 5", ServeParams()),
+    ):
+        slots = serve(con, visitors, params)
+        print(f"{label:<20} {(slots['source'] != 'popular').mean():>9.1%} personalised slots")
 
     outcomes = line_outcomes(
         cohort, world.cohort_lines, incumbent, world.items, SCENARIOS[args.scenario]
