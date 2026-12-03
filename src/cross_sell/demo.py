@@ -7,11 +7,11 @@ from datetime import timedelta
 
 import pandas as pd
 
-from cross_sell import db, offline
+from cross_sell import ab_design, db, offline, online, power
 from cross_sell.config import SCENARIOS, WorldConfig
 from cross_sell.serve import ServeParams, mondays, serve, train_weekly
 from cross_sell.train import TrainParams, train_similarity
-from cross_sell.world import build_world, line_outcomes
+from cross_sell.world import build_world
 
 
 def _header(title: str) -> None:
@@ -40,9 +40,9 @@ def main(argv: list[str] | None = None) -> None:
     db.load_world(con, world)
 
     _header(f"World (seed {config.seed}, scenario '{args.scenario}')")
-    online = world.users["online"]
+    shoppers = world.users["online"]
     print(f"members              {len(world.users):>9,}")
-    print(f"shop online          {online.mean():>9.1%}")
+    print(f"shop online          {shoppers.mean():>9.1%}")
     for kind, n in world.events["event_type"].value_counts().items():
         print(f"{kind + ' events':<20} {n:>9,}")
     print(f"registrations        {len(world.registrations):>9,}")
@@ -97,16 +97,38 @@ def main(argv: list[str] | None = None) -> None:
             f"  {row.lift_lo:.1f}-{row.lift_hi:.1f}"
         )
 
-    outcomes = line_outcomes(
-        cohort, world.cohort_lines, incumbent, world.items, SCENARIOS[args.scenario]
-    ).merge(cohort[["row_id", "registered_line"]], on="row_id")
-    cross = outcomes[outcomes["line"] != outcomes["registered_line"]]
-    _header("Cross-line conversion within 30 days")
-    print(f"any other line       {cross.groupby('row_id')['converted'].any().mean():>9.2%}")
-    slot_hit = cross[cross["in_slots"]].groupby("row_id")["converted"].any()
-    print(
-        f"a slot's line        {slot_hit.reindex(cohort['row_id'], fill_value=False).mean():>9.2%}"
-    )
+    effect = SCENARIOS[args.scenario]
+    panel = online.send_panel(world, online.live_slots(con, world), effect)
+    guard = online.open_rates(panel)
+    _header("Open rate (guardrail: opening happens before the slots are seen)")
+    for post, row in guard.iterrows():
+        label = "after switch" if post else "before switch"
+        print(
+            f"{label:<20} {row['mean']:>9.1%}  ({row.lo:.1%}-{row.hi:.1%}, {int(row['size']):,} sends)"
+        )
+
+    pre = panel[~panel["post"]]
+    opened = pre[pre["opened"]]
+    baselines = {
+        "five-slot hit": opened["hit"].mean(),
+        "any cross-line": opened["any_cross"].mean(),
+    }
+    days = (config.switch - cohort["list_date"].min()).days
+    per_day = len(opened) / days
+    _header(f"A randomised test ({per_day:.1f} opened sends/day before the switch)")
+    print(f"{'true lift for openers':<27} {'incumbent':>9} {'challenger':>10} {'lift':>7}")
+    lifts = ab_design.true_lifts(con, world, effect)
+    for t in lifts:
+        print(f"{t.metric:<27} {t.incumbent:>9.2%} {t.challenger:>10.2%} {t.lift:>+7.1%}")
+    print("months to detect a lift (80% power, two-sided 5%):")
+    print(f"{'lift':<6} " + " ".join(f"{m + f' ({b:.1%})':>22}" for m, b in baselines.items()))
+    for _, row in ab_design.power_table(baselines, per_day).iterrows():
+        print(f"{row.lift:<+6.0%} " + " ".join(f"{row[m]:>22.1f}" for m in baselines))
+    true_any = next(t for t in lifts if t.metric == "any cross-line conversion")
+    if true_any.lift > 0:
+        n = power.required_per_arm(baselines["any cross-line"], true_any.lift)
+        months = power.months_needed(n, per_day)
+        print(f"at the true any-line lift ({true_any.lift:+.1%}): {months:.1f} months")
 
 
 if __name__ == "__main__":
