@@ -1,22 +1,9 @@
-"""DiD on the full-size world: the estimates are only meaningful at realistic volume."""
+"""DiD on the full-size world."""
 
 import numpy as np
 import pytest
 
-from cross_sell import db, did, online
-from cross_sell.config import SCENARIOS, WorldConfig
-from cross_sell.world import build_world
-
-
-@pytest.fixture(scope="module")
-def full():
-    world = build_world(WorldConfig())
-    con = db.connect()
-    db.load_world(con, world)
-    slots = online.live_slots(con, world)
-    panels = {name: online.send_panel(world, slots, e) for name, e in SCENARIOS.items()}
-    truths = {name: did.true_ratio(world, slots, e) for name, e in SCENARIOS.items()}
-    return world, slots, panels, truths
+from cross_sell import did
 
 
 def test_null_scenario_has_a_true_ratio_of_one(full):
