@@ -28,3 +28,7 @@ hooks:
 [positional-arguments]
 demo *args:
     uv run python -m cross_sell.demo "$@"
+
+# Offline variant sweep behind ADR 004 (about a minute)
+backtest:
+    uv run python scripts/backtest.py

@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from cross_sell import db
+from cross_sell import db, offline
 from cross_sell.config import SCENARIOS, WorldConfig
 from cross_sell.serve import ServeParams, mondays, serve, train_weekly
 from cross_sell.train import TrainParams, train_similarity
@@ -85,6 +85,17 @@ def main(argv: list[str] | None = None) -> None:
     ):
         slots = serve(con, visitors, params)
         print(f"{label:<20} {(slots['source'] != 'popular').mean():>9.1%} personalised slots")
+
+    variants = tuple(v for v in offline.VARIANTS if v.name in {"popular", "naive", "default"})
+    summary = offline.summarize(offline.backtest(con, variants)).set_index("variant")
+    first, last = offline.ANCHORS[0], offline.ANCHORS[-1]
+    _header(f"Offline backtest ({len(offline.ANCHORS)} weekly anchors, {first} to {last})")
+    print(f"{'variant':<10} {'coverage':>9} {'hit rate':>9} {'lift':>6}  lift 95% CI")
+    for name, row in summary.iterrows():
+        print(
+            f"{name:<10} {row.coverage:>9.1%} {row.hit_rate:>9.1%} {row.lift:>5.1f}x"
+            f"  {row.lift_lo:.1f}-{row.lift_hi:.1f}"
+        )
 
     outcomes = line_outcomes(
         cohort, world.cohort_lines, incumbent, world.items, SCENARIOS[args.scenario]
